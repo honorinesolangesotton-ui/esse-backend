@@ -1,0 +1,522 @@
+// ─── ESSE Platform — Prisma Schema ──────────────────────────────────────────
+// Base de données : Neon PostgreSQL
+// Aligné sur le schéma Supabase existant + ajouts Wallet & KYC
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ──────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  client
+  artisan
+  admin
+  super_admin
+}
+
+enum OrderStatus {
+  pending_quote
+  quote_sent
+  waiting_payment
+  in_progress
+  delivered
+  validated
+  cancelled
+  disputed
+}
+
+enum QuoteStatus {
+  pending
+  accepted
+  declined
+}
+
+enum EscrowStatus {
+  held
+  released
+  refunded
+}
+
+enum PaymentMethod {
+  momo
+  card
+  wallet
+}
+
+enum NotificationType {
+  order
+  payment
+  message
+  validation
+  review
+  promotion
+  dispute
+  system
+}
+
+enum DisputeStatus {
+  open
+  under_review
+  resolved_client
+  resolved_artisan
+  closed
+}
+
+enum KycStatus {
+  pending
+  approved
+  rejected
+}
+
+enum WalletTransactionType {
+  deposit
+  withdrawal
+  payment
+  refund
+  commission
+  escrow_hold
+  escrow_release
+}
+
+// ─── PROFILES ───────────────────────────────────────────────────────────────
+
+model Profile {
+  id         String   @id // Firebase UID
+  role       UserRole @default(client)
+  name       String
+  email      String   @unique
+  phone      String?
+  city       String?
+  avatar_url String?
+  created_at DateTime @default(now())
+  updated_at DateTime @default(now()) @updatedAt
+
+  // Relations
+  artisan_profile           ArtisanProfile?
+  orders_as_client          Order[]                    @relation("OrderClient")
+  quotes_as_client          Quote[]                    @relation("QuoteClient")
+  transactions_as_client    Transaction[]              @relation("TransactionClient")
+  reviews_given             Review[]
+  favorites                 Favorite[]
+  notifications             Notification[]
+  messages_sent             Message[]
+  conversation_participants ConversationParticipant[]
+  disputes_as_client        Dispute[]                  @relation("DisputeClient")
+  activity_logs             ActivityLog[]
+  wallet                    Wallet?
+  kyc_documents             KycDocument[]
+
+  @@index([role])
+  @@index([email])
+  @@map("profiles")
+}
+
+// ─── CATEGORIES ─────────────────────────────────────────────────────────────
+
+model Category {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  name        String
+  icon        String   @default("Hammer")
+  description String?
+  sort_order  Int      @default(0)
+  active      Boolean  @default(true)
+  created_at  DateTime @default(now())
+
+  artisan_profiles ArtisanProfile[]
+
+  @@map("categories")
+}
+
+// ─── ARTISAN PROFILES ───────────────────────────────────────────────────────
+
+model ArtisanProfile {
+  id               String   @id @default(uuid())
+  user_id          String   @unique
+  slug             String   @unique
+  craft            String
+  category_id      String?
+  bio              String?
+  city             String
+  neighborhood     String?
+  cover_url        String?
+  starting_price   Int      @default(0)
+  years_experience Int      @default(0)
+  verified         Boolean  @default(false)
+  pro              Boolean  @default(false)
+  rating_avg       Float    @default(0)
+  review_count     Int      @default(0)
+  available        Boolean  @default(true)
+  skills           String[] @default([])
+  created_at       DateTime @default(now())
+  updated_at       DateTime @default(now()) @updatedAt
+
+  // Relations
+  profile      Profile              @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  category     Category?            @relation(fields: [category_id], references: [id], onDelete: SetNull)
+  services     ArtisanService[]
+  portfolio    ArtisanPortfolio[]
+  availability ArtisanAvailability[]
+  reviews      Review[]
+  favorites    Favorite[]
+  orders       Order[]
+  quotes       Quote[]
+  transactions Transaction[]
+  disputes     Dispute[]
+
+  @@index([city])
+  @@index([category_id])
+  @@index([verified])
+  @@map("artisan_profiles")
+}
+
+// ─── ARTISAN SERVICES ───────────────────────────────────────────────────────
+
+model ArtisanService {
+  id          String   @id @default(uuid())
+  artisan_id  String
+  name        String
+  description String?
+  price_from  Int      @default(0)
+  unit        String?  @default("prestation")
+  sort_order  Int      @default(0)
+  created_at  DateTime @default(now())
+
+  artisan ArtisanProfile @relation(fields: [artisan_id], references: [id], onDelete: Cascade)
+
+  @@map("artisan_services")
+}
+
+// ─── ARTISAN PORTFOLIO ──────────────────────────────────────────────────────
+
+model ArtisanPortfolio {
+  id         String   @id @default(uuid())
+  artisan_id String
+  image_url  String
+  title      String?
+  sort_order Int      @default(0)
+  created_at DateTime @default(now())
+
+  artisan ArtisanProfile @relation(fields: [artisan_id], references: [id], onDelete: Cascade)
+
+  @@map("artisan_portfolio")
+}
+
+// ─── ARTISAN AVAILABILITY ───────────────────────────────────────────────────
+
+model ArtisanAvailability {
+  id          String  @id @default(uuid())
+  artisan_id  String
+  day_of_week Int // 0 = Dimanche, 6 = Samedi
+  start_time  String // HH:mm format
+  end_time    String // HH:mm format
+  active      Boolean @default(true)
+
+  artisan ArtisanProfile @relation(fields: [artisan_id], references: [id], onDelete: Cascade)
+
+  @@map("artisan_availability")
+}
+
+// ─── REVIEWS ────────────────────────────────────────────────────────────────
+
+model Review {
+  id          String   @id @default(uuid())
+  artisan_id  String
+  client_id   String
+  client_name String
+  rating      Int // 1–5
+  comment     String?
+  created_at  DateTime @default(now())
+
+  artisan ArtisanProfile @relation(fields: [artisan_id], references: [id], onDelete: Cascade)
+  client  Profile        @relation(fields: [client_id], references: [id], onDelete: Cascade)
+
+  @@map("reviews")
+}
+
+// ─── FAVORITES ──────────────────────────────────────────────────────────────
+
+model Favorite {
+  client_id  String
+  artisan_id String
+  created_at DateTime @default(now())
+
+  client  Profile        @relation(fields: [client_id], references: [id], onDelete: Cascade)
+  artisan ArtisanProfile @relation(fields: [artisan_id], references: [id], onDelete: Cascade)
+
+  @@id([client_id, artisan_id])
+  @@map("favorites")
+}
+
+// ─── ORDERS ─────────────────────────────────────────────────────────────────
+
+model Order {
+  id             String      @id @default(uuid())
+  reference      String      @unique
+  client_id      String
+  artisan_id     String
+  service_name   String
+  description    String?
+  status         OrderStatus @default(pending_quote)
+  amount         Int?
+  quote_id       String?
+  scheduled_date DateTime?
+  completed_at   DateTime?
+  created_at     DateTime    @default(now())
+  updated_at     DateTime    @default(now()) @updatedAt
+
+  // Relations
+  client       Profile          @relation("OrderClient", fields: [client_id], references: [id], onDelete: Restrict)
+  artisan      ArtisanProfile   @relation(fields: [artisan_id], references: [id], onDelete: Restrict)
+  timeline     OrderTimeline[]
+  quotes       Quote[]
+  transactions Transaction[]
+  disputes     Dispute[]
+  conversation Conversation?
+
+  @@index([client_id])
+  @@index([artisan_id])
+  @@index([status])
+  @@map("orders")
+}
+
+// ─── ORDER TIMELINE ─────────────────────────────────────────────────────────
+
+model OrderTimeline {
+  id          String   @id @default(uuid())
+  order_id    String
+  status      String
+  label       String
+  description String?
+  created_at  DateTime @default(now())
+
+  order Order @relation(fields: [order_id], references: [id], onDelete: Cascade)
+
+  @@map("order_timeline")
+}
+
+// ─── QUOTES ─────────────────────────────────────────────────────────────────
+
+model Quote {
+  id            String      @id @default(uuid())
+  order_id      String
+  artisan_id    String
+  client_id     String
+  amount        Int
+  currency      String      @default("FCFA")
+  duration_days Int         @default(1)
+  description   String?
+  status        QuoteStatus @default(pending)
+  created_at    DateTime    @default(now())
+
+  order   Order          @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  artisan ArtisanProfile @relation(fields: [artisan_id], references: [id], onDelete: Restrict)
+  client  Profile        @relation("QuoteClient", fields: [client_id], references: [id], onDelete: Restrict)
+
+  @@map("quotes")
+}
+
+// ─── TRANSACTIONS ───────────────────────────────────────────────────────────
+
+model Transaction {
+  id             String        @id @default(uuid())
+  order_id       String
+  client_id      String
+  artisan_id     String
+  amount         Int
+  commission     Int           @default(0)
+  escrow_status  EscrowStatus  @default(held)
+  payment_method PaymentMethod @default(momo)
+  created_at     DateTime      @default(now())
+  updated_at     DateTime      @default(now()) @updatedAt
+
+  order   Order          @relation(fields: [order_id], references: [id], onDelete: Restrict)
+  client  Profile        @relation("TransactionClient", fields: [client_id], references: [id], onDelete: Restrict)
+  artisan ArtisanProfile @relation(fields: [artisan_id], references: [id], onDelete: Restrict)
+
+  @@map("transactions")
+}
+
+// ─── CONVERSATIONS & MESSAGES ───────────────────────────────────────────────
+
+model Conversation {
+  id         String   @id @default(uuid())
+  order_id   String?  @unique
+  status     String   @default("active")
+  created_at DateTime @default(now())
+  updated_at DateTime @default(now()) @updatedAt
+
+  order        Order?                    @relation(fields: [order_id], references: [id], onDelete: SetNull)
+  participants ConversationParticipant[]
+  messages     Message[]
+
+  @@map("conversations")
+}
+
+model ConversationParticipant {
+  conversation_id String
+  user_id         String
+
+  conversation Conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  user         Profile      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([conversation_id, user_id])
+  @@map("conversation_participants")
+}
+
+model Message {
+  id              String   @id @default(uuid())
+  conversation_id String
+  sender_id       String
+  content         String
+  message_type    String   @default("text")
+  file_url        String?
+  read_by         String[] @default([])
+  created_at      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  sender       Profile      @relation(fields: [sender_id], references: [id], onDelete: Cascade)
+
+  @@index([conversation_id, created_at])
+  @@map("messages")
+}
+
+// ─── NOTIFICATIONS ──────────────────────────────────────────────────────────
+
+model Notification {
+  id          String           @id @default(uuid())
+  user_id     String
+  title       String
+  description String
+  type        NotificationType @default(system)
+  read        Boolean          @default(false)
+  link        String?
+  created_at  DateTime         @default(now())
+
+  user Profile @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, created_at(sort: Desc)])
+  @@map("notifications")
+}
+
+// ─── DISPUTES ───────────────────────────────────────────────────────────────
+
+model Dispute {
+  id          String        @id @default(uuid())
+  order_id    String
+  client_id   String
+  artisan_id  String
+  reason      String
+  description String?
+  status      DisputeStatus @default(open)
+  severity    String        @default("medium")
+  created_at  DateTime      @default(now())
+  updated_at  DateTime      @default(now()) @updatedAt
+
+  order   Order          @relation(fields: [order_id], references: [id], onDelete: Restrict)
+  client  Profile        @relation("DisputeClient", fields: [client_id], references: [id], onDelete: Restrict)
+  artisan ArtisanProfile @relation(fields: [artisan_id], references: [id], onDelete: Restrict)
+
+  @@map("disputes")
+}
+
+// ─── ACTIVITY LOGS ──────────────────────────────────────────────────────────
+
+model ActivityLog {
+  id         String   @id @default(uuid())
+  user_id    String?
+  user_name  String?
+  user_role  String?
+  action     String
+  details    String?
+  ip_address String?
+  created_at DateTime @default(now())
+
+  user Profile? @relation(fields: [user_id], references: [id], onDelete: SetNull)
+
+  @@map("activity_logs")
+}
+
+// ─── BLOG POSTS ─────────────────────────────────────────────────────────────
+
+model BlogPost {
+  id           String   @id @default(uuid())
+  slug         String   @unique
+  title        String
+  excerpt      String?
+  content      String
+  image_url    String?
+  author_name  String?
+  published    Boolean  @default(true)
+  published_at DateTime @default(now())
+  created_at   DateTime @default(now())
+
+  @@map("blog_posts")
+}
+
+// ─── PLATFORM SETTINGS ─────────────────────────────────────────────────────
+
+model PlatformSetting {
+  key        String   @id
+  value      Json     @default("{}")
+  updated_at DateTime @default(now()) @updatedAt
+
+  @@map("platform_settings")
+}
+
+// ─── WALLET (NOUVEAU) ──────────────────────────────────────────────────────
+
+model Wallet {
+  id         String   @id @default(uuid())
+  user_id    String   @unique
+  balance    Int      @default(0) // en FCFA
+  currency   String   @default("FCFA")
+  created_at DateTime @default(now())
+  updated_at DateTime @default(now()) @updatedAt
+
+  user         Profile             @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  transactions WalletTransaction[]
+
+  @@map("wallets")
+}
+
+model WalletTransaction {
+  id          String                @id @default(uuid())
+  wallet_id   String
+  type        WalletTransactionType
+  amount      Int
+  description String?
+  reference   String?               @unique
+  created_at  DateTime              @default(now())
+
+  wallet Wallet @relation(fields: [wallet_id], references: [id], onDelete: Cascade)
+
+  @@index([wallet_id, created_at(sort: Desc)])
+  @@map("wallet_transactions")
+}
+
+// ─── KYC DOCUMENTS (NOUVEAU) ───────────────────────────────────────────────
+
+model KycDocument {
+  id            String    @id @default(uuid())
+  user_id       String
+  document_type String // "id_card", "passport", "business_license"
+  document_url  String
+  status        KycStatus @default(pending)
+  reviewer_id   String?
+  review_note   String?
+  submitted_at  DateTime  @default(now())
+  reviewed_at   DateTime?
+
+  user Profile @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([status])
+  @@map("kyc_documents")
+}
