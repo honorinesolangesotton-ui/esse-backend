@@ -145,6 +145,8 @@ model ArtisanProfile {
   bio              String?
   city             String
   neighborhood     String?
+  latitude         Float?
+  longitude        Float?
   cover_url        String?
   starting_price   Int      @default(0)
   years_experience Int      @default(0)

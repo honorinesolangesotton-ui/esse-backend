@@ -28,3 +28,7 @@ Thumbs.db
 
 # Debug
 *.tsbuildinfo
+
+# Firebase keys
+*-firebase-adminsdk-*.json
+firebase-adminsdk.json

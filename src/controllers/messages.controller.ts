@@ -7,7 +7,9 @@ import { z } from "zod";
 
 const sendMessageSchema = z.object({
   conversationId: z.string().uuid(),
-  content: z.string().min(1),
+  content: z.string().min(1).optional().default("Photo"),
+  message_type: z.string().optional().default("text"),
+  file_url: z.string().optional(),
 });
 
 const createConversationSchema = z.object({
@@ -37,7 +39,7 @@ export async function getMyConversations(req: Request, res: Response, next: Next
       where: { id: { in: ids } },
       include: {
         messages: {
-          select: { id: true, content: true, sender_id: true, created_at: true, read_by: true },
+          select: { id: true, content: true, sender_id: true, message_type: true, file_url: true, created_at: true, read_by: true },
           orderBy: { created_at: "desc" },
         },
         participants: {
@@ -81,6 +83,8 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
         conversation_id: data.conversationId,
         sender_id: req.uid,
         content: data.content,
+        message_type: data.message_type,
+        file_url: data.file_url,
         read_by: [req.uid],
       },
     });

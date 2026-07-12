@@ -15,6 +15,7 @@ import blogRoutes from "./routes/blog.routes.js";
 import walletRoutes from "./routes/wallet.routes.js";
 import kycRoutes from "./routes/kyc.routes.js";
 import adminRoutes from "./routes/admin.routes.js";
+import recommendationsRoutes from "./routes/recommendations.routes.js";
 
 // ─── Logger ─────────────────────────────────────────────────────────────────
 
@@ -53,6 +54,7 @@ app.use("/api/blog", blogRoutes);
 app.use("/api/wallet", walletRoutes);
 app.use("/api/kyc", kycRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/recommendations", recommendationsRoutes);
 
 // Health check
 app.get("/api/health", (_req, res) => {
